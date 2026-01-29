@@ -1,87 +1,43 @@
 import pandas as pd
+import seaborn as sns
 import matplotlib.pyplot as plt
-import numpy as np
-import os
 import glob
+import os
 
-def generer_tous_les_graphiques():
-    # Dossier source et dossier destination
-    dossier_source = "all_csv"
-    dossier_figures = "figures"
+def tracer_synthese_globale():
+    # On cherche tous les fichiers dans le dossier de résultats
+    fichiers = glob.glob("resultats_synthese/results_*.csv")
+    
+    for fichier in fichiers:
+        # Extraire les infos du nom de fichier (ex: speed et 100)
+        nom_base = os.path.basename(fichier).replace(".csv", "").split("_")
+        param = nom_base[1]
+        n_taille = nom_base[2] # "N100"
 
-    if not os.path.exists(dossier_figures):
-        os.makedirs(dossier_figures)
-        print(f"Répertoire '{dossier_figures}' créé.")
+        df = pd.read_csv(fichier)
+        
+        # On prépare les données pour Seaborn (format long)
+        df_melted = df.melt(id_vars=['sigma', 'run'], 
+                            value_vars=['corr_pos', 'corr_dist'],
+                            var_name='Metrique', value_name='Spearman')
 
-    # Vérifier si le dossier source existe
-    if not os.path.exists(dossier_source):
-        print(f"Erreur : Le dossier source '{dossier_source}' n'existe pas.")
-        return
+        plt.figure(figsize=(10, 6))
+        
+        # Tracer la médiane et l'intervalle 25-75%
+        sns.lineplot(data=df_melted, x='sigma', y='Spearman', hue='Metrique',
+                     estimator='median', 
+                     errorbar=lambda x: (x.quantile(0.25), x.quantile(0.75)),
+                     marker="o")
 
-    # Cherche tous les fichiers CSV commençant par 'pos_' dans le dossier all_csv
-    search_path = os.path.join(dossier_source, "pos_*.csv")
-    fichiers_csv = glob.glob(search_path)
-
-    if not fichiers_csv:
-        print(f"Aucun fichier 'pos_*.csv' trouvé dans le dossier '{dossier_source}'.")
-        return
-
-    for chemin_fichier in fichiers_csv:
-        nom_fichier = os.path.basename(chemin_fichier)
-        print(f"Traitement de {nom_fichier}...")
-
-        try:
-            df = pd.read_csv(chemin_fichier)
-            if df.empty or len(df) < 2:
-                print(f"Fichier {nom_fichier} ignoré (trop peu de données).")
-                continue
-            
-            # Identification dynamique de la colonne du paramètre
-            colonnes = df.columns.tolist()
-            if "position_num" not in colonnes:
-                print(f"Format invalide dans {nom_fichier} ('position_num' manquant)")
-                continue
-            
-            # On prend la première colonne qui n'est pas 'position_num'
-            autres_colonnes = [c for c in colonnes if c != "position_num"]
-            if not autres_colonnes:
-                continue
-            
-            param_colonne = autres_colonnes[0]
-
-            # Calcul du Rho (négatif car petit rang = grande vitesse/valeur)
-            rho = -df['position_num'].corr(df[param_colonne])
-
-            # Création du graphique
-            plt.figure(figsize=(10, 6))
-            plt.scatter(df['position_num'], df[param_colonne], alpha=0.5, color='#3498db')
-
-            # Ligne de tendance
-            # On ignore les NaN pour le polyfit au cas où
-            mask = ~np.isnan(df['position_num']) & ~np.isnan(df[param_colonne])
-            z = np.polyfit(df['position_num'][mask], df[param_colonne][mask], 1)
-            p = np.poly1d(z)
-            plt.plot(df['position_num'], p(df['position_num']), "r--", label=f"Tendance (ρ={rho:.3f})")
-
-            # Affichage du Rho
-            plt.text(0.95, 0.95, f'ρ = {rho:.3f}', 
-                     transform=plt.gca().transAxes, fontsize=14, fontweight='bold',
-                     va='top', ha='right', bbox=dict(boxstyle='round', facecolor='white', alpha=0.8))
-
-            plt.title(f"Analyse : {param_colonne} vs Position\nSource : {nom_fichier}")
-            plt.xlabel("Rang de position (0 = Avant)")
-            plt.ylabel(f"Valeur de {param_colonne}")
-            plt.grid(True, linestyle=':', alpha=0.6)
-
-            # Sauvegarde dans le dossier figures
-            save_name = nom_fichier.replace(".csv", ".png")
-            plt.savefig(os.path.join(dossier_figures, save_name), dpi=300, bbox_inches='tight')
-            plt.close()
-            
-            print(f"Graphique généré : {save_name} (ρ: {rho:.3f})")
-
-        except Exception as e:
-            print(f"Erreur sur {nom_fichier} : {e}")
+        plt.title(f"Impact de {param} sur la structure (Taille {n_taille})")
+        plt.xlabel(f"Écart-type de {param} (Sigma)")
+        plt.ylabel("Corrélation de Spearman")
+        plt.axhline(0, color='black', linestyle='--', alpha=0.3)
+        plt.grid(True, alpha=0.3)
+        
+        # Sauvegarde
+        plt.savefig(f"figures/graph_{param}_{n_taille}.png")
+        plt.close()
 
 if __name__ == "__main__":
-    generer_tous_les_graphiques()
+    tracer_synthese_globale()
